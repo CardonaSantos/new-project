@@ -7,3 +7,7 @@ export function requireCancellationClassification(kind?:CancellationClassificati
  if(!kind)throw new BadRequestException('Orden preparada o entregada: indique clasificacion y requiere permiso de supervisor');
  return kind;
 }
+/** A prepared line leaves the bill only while nothing was charged or is being charged. */
+export function preparedLineBlockedByPayments(x:{paid:boolean;pendingAttempts:number}):boolean{
+ return x.paid||x.pendingAttempts>0;
+}

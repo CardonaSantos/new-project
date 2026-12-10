@@ -15,7 +15,7 @@ import {CustomerSelectionPort} from '../../../customers/application/ports/custom
 import {DeliveryStore} from '../../../delivery/infrastructure/prisma/delivery.store.js';
 import type {CollectDto} from '../../../payments/presentation/http/dto/payments.dto.js';
 import type {QuoteOrderDto,CreateOrderDto,QuickCheckoutDto,AddItemsDto,OrderItemDto,EditLineDto,EditOrderDto,OrderListDto,ReasonDto,CancelOrderDto,SendDto} from '../../presentation/http/dto/orders.dto.js';
-import {requiresCancellationAuthorization,requireCancellationClassification} from '../../domain/cancellation.policy.js';
+import {preparedLineBlockedByPayments,requiresCancellationAuthorization,requireCancellationClassification} from '../../domain/cancellation.policy.js';
 import {renderReceipt,qtyText,receiptInstant,receiptModifiers,
  type ReceiptField,type ReceiptLine} from '../../application/order-receipt-pdf.js';
 export type IngredientModifierSnapshot={modificadorId:string;articuloId:string;
@@ -483,11 +483,20 @@ export class OrderStore{
     include:{comandaLineasComoOrdenLinea:true}});
    if(!line)throw new NotFoundException('Línea inexistente');
    if(line.canceladaEn)return id;
+   // A prepared line (stock already taken) can still be cancelled while nothing was charged:
+   // it leaves the total, and its stock stays spent (waste). Once there are payments it goes
+   // through Pagos/Caja instead.
    const consumed=await tx.consumoOrden.count({where:{ordenLineaId:line.id}});
-   if(consumed)throw new ConflictException('Línea con consumo real: requiere tratamiento de devolución/merma');
+   const prepared=consumed>0||line.comandaLineasComoOrdenLinea.some(t=>
+    !t.canceladaEn&&(t.cantidadPreparada.gt(0)||t.listaEn));
+   if(prepared){
+    const accounts=await tx.cuenta.findMany({where:{ordenId:id}});
+    const attempts=await tx.intentoPago.count({where:{cuenta:{ordenId:id},estado:'PENDIENTE'}});
+    if(preparedLineBlockedByPayments({paid:accounts.some(c=>c.pagado.gt(0)),pendingAttempts:attempts}))
+     throw new ConflictException('Línea ya preparada: solo se puede cancelar mientras la orden no tenga cobros');
+   }
    for(const ticket of line.comandaLineasComoOrdenLinea){
-    if(ticket.cantidadPreparada.gt(0)||ticket.listaEn)
-     throw new ConflictException('Línea preparada no puede cancelarse directamente');
+    if(ticket.canceladaEn)continue;
     await tx.comandaLinea.update({where:{id:ticket.id},data:{canceladaEn:new Date()}});
     const remaining=await tx.comandaLinea.count({where:{comandaId:ticket.comandaId,canceladaEn:null}});
     if(!remaining)await tx.comanda.update({where:{id:ticket.comandaId},data:{
@@ -496,7 +505,8 @@ export class OrderStore{
    }
    await tx.ordenLinea.update({where:{id:lineId},data:{canceladaEn:new Date()}});
    await this.recalc(tx,id);
-   await audit(tx,u,'ORDER_LINE_CANCELLED','OrdenLinea',lineId,order.sucursalId,{},requireNote(d.motivo));
+   await audit(tx,u,'ORDER_LINE_CANCELLED','OrdenLinea',lineId,order.sucursalId,
+    prepared?{preparada:true,noRevertirInventario:true}:{},requireNote(d.motivo));
    await outbox(tx,'ORDER_UPDATED','Orden',id,order.sucursalId);
    return id;
   });

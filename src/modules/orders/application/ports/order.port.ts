@@ -16,5 +16,6 @@ export abstract class OrderPort {
  abstract cancelLine(actor:Principal,...args:any[]):Promise<any>;
  abstract send(actor:Principal,...args:any[]):Promise<any>;
  abstract cancel(actor:Principal,...args:any[]):Promise<any>;
+ abstract moveTable(actor:Principal,...args:any[]):Promise<any>;
  abstract close(actor:Principal,...args:any[]):Promise<any>;
 }

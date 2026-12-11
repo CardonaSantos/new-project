@@ -81,6 +81,9 @@ export class CancelOrderDto extends ReasonDto{
  @IsOptional() @IsEnum(['CORTESIA','MERMA_OPERATIVA','ERROR_OPERATIVO','OTRO'])
  clasificacion?:'CORTESIA'|'MERMA_OPERATIVA'|'ERROR_OPERATIVO'|'OTRO';
 }
+export class MoveTableDto{
+ @IsString() @MinLength(1) mesaId!:string;
+}
 export class SendDto{
  @IsString() @MinLength(6) @MaxLength(120) claveOperacion!:string;
 }

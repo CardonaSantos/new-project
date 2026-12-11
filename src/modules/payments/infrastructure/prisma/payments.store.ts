@@ -99,8 +99,18 @@ export class PaymentsStore{
   const lines=await tx.ordenLinea.findMany({where:{ordenId:orderId,canceladaEn:null}});
   if(!lines.length||lines.some(x=>x.cantidadEnviada.lt(x.cantidad)))
    throw new ConflictException('Hay productos sin enviar');
-  if(await tx.comanda.count({where:{ordenId:orderId,estado:{in:['PENDIENTE','PREPARANDO']}}}))
-   throw new ConflictException('Hay comandas pendientes');
+  // Direct-sale tickets (stock already deducted at send) must never keep a paid table locked.
+  const open=await tx.comanda.findMany({where:{ordenId:orderId,estado:{in:['PENDIENTE','PREPARANDO']}},
+   include:{comandaLineasComoComanda:{where:{canceladaEn:null},
+    include:{ordenLinea:{include:{variante:{include:{producto:{select:{tipo:true}}}}}}}}}});
+  const directOnly=open.filter(t=>t.comandaLineasComoComanda.every(l=>l.ordenLinea.variante.producto.tipo==='INVENTARIABLE'));
+  if(open.length>directOnly.length)throw new ConflictException('Hay comandas pendientes');
+  const done=new Date();
+  for(const t of directOnly){
+   await tx.comandaLinea.updateMany({where:{comandaId:t.id,canceladaEn:null,listaEn:null},data:{listaEn:done}});
+   await tx.comanda.update({where:{id:t.id},data:{estado:'LISTA',listaEn:done}});
+   await tx.eventoComanda.create({data:{comandaId:t.id,usuarioId:u.id,accion:'LINEA_LISTA',nota:'Cierre de orden: venta directa'}});
+  }
   const accounts=await tx.cuenta.findMany({where:{ordenId:orderId},
    include:{cuentaLineasComoCuenta:{include:{ordenLinea:true}}}});
   if(!accounts.length||accounts.some(x=>x.pagado.lt(x.total)||x.pagado.gt(x.total)))

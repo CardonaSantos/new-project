@@ -539,14 +539,15 @@ export class OrderStore{
     tx.comandaLinea.count({where:{comanda:{ordenId:id},cantidadPreparada:{gt:0}}}),
     tx.comandaLinea.count({where:{comanda:{ordenId:id},entregadaEn:{not:null}}})
    ]);
+   let classification=d.clasificacion;
    const protectedCancel=requiresCancellationAuthorization({consumed,prepared,delivered});
    if(protectedCancel){
-    requireCancellationClassification(d.clasificacion);
+    classification=requireCancellationClassification(d.clasificacion);
     await this.engine.allowed(tx,u.id,'orders.cancel.prepared',order.sucursalId);
    }
    const now=new Date();
    await tx.orden.update({where:{id},data:{estado:'CANCELADA',
-    importeAnulado:order.total,clasificacionCancelacion:d.clasificacion??null,
+    importeAnulado:order.total,clasificacionCancelacion:classification??null,
     motivoCancelacion:requireNote(d.motivo),autorizadaCancelacionPreparada:protectedCancel,
     canceladaEn:now,version:{increment:1}}});
    if(shipment?.estado==='PENDIENTE'){
@@ -575,7 +576,7 @@ export class OrderStore{
    }
    await audit(tx,u,'ORDER_CANCELLED','Orden',id,order.sucursalId,
     {consumosExistentes:consumed,preparadas:prepared,entregadas:delivered,
-     importeAnulado:order.total.toFixed(2),clasificacion:d.clasificacion??null,
+     importeAnulado:order.total.toFixed(2),clasificacion:classification??null,
      autorizacionSupervisor:protectedCancel,noRevertirInventario:true},requireNote(d.motivo));
    await outbox(tx,'ORDER_CANCELLED','Orden',id,order.sucursalId);
    if(order.ocupacionMesaId){

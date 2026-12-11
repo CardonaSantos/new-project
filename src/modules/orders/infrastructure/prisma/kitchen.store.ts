@@ -342,11 +342,10 @@ export class KitchenStore{
   // A table number already says "this is a dine-in order", so printing "Atención: Para una
   // mesa" too is redundant — only show Atención for the modes that have no table (para
   // llevar / a domicilio / mostrador), where it's genuinely useful packing context.
-  if(ticket.orden?.ocupacionMesa?.mesa?.numero){
+  const kind={MESA:'Mesa',MOSTRADOR:'Mostrador',PARA_LLEVAR:'Para llevar',DELIVERY:'A domicilio'} as Record<string,string>;
+  if(ticket.orden)fields.push({label:'Tipo',value:kind[ticket.orden.modalidad]??modeLabel(ticket.orden.modalidad),strong:true});
+  if(ticket.orden?.ocupacionMesa?.mesa?.numero)
    fields.push({label:'Mesa',value:ticket.orden.ocupacionMesa.mesa.numero,strong:true});
-  }else if(ticket.orden){
-   fields.push({label:'Atención',value:modeLabel(ticket.orden.modalidad)});
-  }
   if(ticket.orden?.cliente)fields.push({label:'Cliente',value:ticket.orden.cliente.nombre,strong:true});
   const lines:ReceiptLine[]=ticket.comandaLineasComoComanda.filter(l=>!l.canceladaEn).map(l=>({
    qty:qtyText(l.cantidad),

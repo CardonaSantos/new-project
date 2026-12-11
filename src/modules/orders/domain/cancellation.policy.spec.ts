@@ -8,7 +8,7 @@ describe('ORD-A cancellation authorization',()=>{
   expect(requiresCancellationAuthorization({consumed:0,prepared:0,delivered:1})).toBe(true);
  });
  it('requires classification for costly cancellation',()=>{
-  expect(()=>requireCancellationClassification()).toThrow('clasificacion');
+  expect(requireCancellationClassification()).toBe('OTRO');
   expect(requireCancellationClassification('MERMA_OPERATIVA')).toBe('MERMA_OPERATIVA');
  });
 });

@@ -19,5 +19,6 @@ export class OrderService {
  cancelLine(actor:Principal,...args:any[]){return this.port.cancelLine(actor,...args);}
  send(actor:Principal,...args:any[]){return this.port.send(actor,...args);}
  cancel(actor:Principal,...args:any[]){return this.port.cancel(actor,...args);}
+ moveTable(actor:Principal,...args:any[]){return this.port.moveTable(actor,...args);}
  close(actor:Principal,...args:any[]){return this.port.close(actor,...args);}
 }

@@ -14,7 +14,7 @@ import {KitchenStore} from './kitchen.store.js';
 import {CustomerSelectionPort} from '../../../customers/application/ports/customers.port.js';
 import {DeliveryStore} from '../../../delivery/infrastructure/prisma/delivery.store.js';
 import type {CollectDto} from '../../../payments/presentation/http/dto/payments.dto.js';
-import type {QuoteOrderDto,CreateOrderDto,QuickCheckoutDto,AddItemsDto,OrderItemDto,EditLineDto,EditOrderDto,OrderListDto,ReasonDto,CancelOrderDto,SendDto} from '../../presentation/http/dto/orders.dto.js';
+import type {QuoteOrderDto,CreateOrderDto,QuickCheckoutDto,AddItemsDto,OrderItemDto,EditLineDto,EditOrderDto,OrderListDto,ReasonDto,CancelOrderDto,MoveTableDto,SendDto} from '../../presentation/http/dto/orders.dto.js';
 import {preparedLineBlockedByPayments,requiresCancellationAuthorization,requireCancellationClassification} from '../../domain/cancellation.policy.js';
 import {renderReceipt,qtyText,receiptInstant,receiptModifiers,
  type ReceiptField,type ReceiptLine} from '../../application/order-receipt-pdf.js';
@@ -587,6 +587,33 @@ export class OrderStore{
      await outbox(tx,'TABLE_RELEASED','OcupacionMesa',order.ocupacionMesaId,order.sucursalId);
     }
    }
+   return id;
+  });
+  return this.detail(u,result);
+ }
+
+ /** Moves an open table order to another free table; the old table is released. */
+ async moveTable(u:Principal,id:string,d:MoveTableDto){
+  const result=await this.engine.tx(async tx=>{
+   const order=await this.order(tx,id);
+   await this.engine.allowed(tx,u.id,'orders.manage',order.sucursalId);
+   if(order.estado!=='ABIERTA')throw new ConflictException('Solo se puede cambiar de mesa una orden abierta');
+   if(order.modalidad!=='MESA'||!order.ocupacionMesaId)
+    throw new ConflictException('La orden no está asignada a una mesa');
+   const current=await tx.ocupacionMesa.findUnique({where:{id:order.ocupacionMesaId}});
+   if(current?.mesaId===d.mesaId)return id;
+   const occupied=await tx.ocupacionMesa.findFirst({where:{mesaId:d.mesaId,cerradaEn:null}});
+   if(occupied)throw new ConflictException('La mesa de destino está ocupada');
+   const target=await this.tables.findOrOpen(tx,u,d.mesaId,order.sucursalId,current?.personas??undefined);
+   await tx.orden.update({where:{id},data:{ocupacionMesaId:target.id,version:{increment:1}}});
+   const left=await tx.orden.count({where:{ocupacionMesaId:order.ocupacionMesaId,estado:'ABIERTA'}});
+   if(!left){
+    await tx.ocupacionMesa.updateMany({where:{id:order.ocupacionMesaId,cerradaEn:null},data:{cerradaEn:new Date()}});
+    await outbox(tx,'TABLE_RELEASED','OcupacionMesa',order.ocupacionMesaId,order.sucursalId);
+   }
+   await audit(tx,u,'ORDER_TABLE_MOVED','Orden',id,order.sucursalId,
+    {mesaAnterior:current?.mesaId??null,mesaNueva:d.mesaId});
+   await outbox(tx,'ORDER_UPDATED','Orden',id,order.sucursalId);
    return id;
   });
   return this.detail(u,result);

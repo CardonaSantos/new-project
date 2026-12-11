@@ -8,7 +8,7 @@ import {TableService} from '../../application/table.service.js';
 import {CollectDto} from '../../../payments/presentation/http/dto/payments.dto.js';
 import {AddItemsDto,BranchQueryDto,CreateOrderDto,QuickCheckoutDto,QuoteOrderDto,EditLineDto,EditOrderDto,
  OrderListDto,ReasonDto,RouteDto,RouteUpdateDto,RoomDto,RoomUpdateDto,TableUpdateDto,KitchenChangesDto,
- CancelOrderDto,SendDto,StartLineDto,StationDto,
+ CancelOrderDto,MoveTableDto,SendDto,StartLineDto,StationDto,
  StationUpdateDto,TableDto,TicketListDto,KitchenActionDto,KitchenQueueDto} from './dto/orders.dto.js';
 
 @Controller('orders')
@@ -45,6 +45,8 @@ export class OrdersController{
   @Param('id') id:string,@Body() d:CollectDto){return this.orders.payAndSend(u,id,d);}
  @Post(':id/cancel') cancel(@CurrentUser() u:Principal,@Param('id') id:string,
   @Body() d:CancelOrderDto){return this.orders.cancel(u,id,d);}
+ @Post(':id/move-table') moveTable(@CurrentUser() u:Principal,@Param('id') id:string,
+  @Body() d:MoveTableDto){return this.orders.moveTable(u,id,d);}
  @Post(':id/close') close(@CurrentUser() u:Principal,@Param('id') id:string){
   return this.orders.close(u,id);}
 }

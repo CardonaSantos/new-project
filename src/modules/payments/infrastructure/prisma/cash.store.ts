@@ -90,7 +90,11 @@ export class CashStore{
    await allowed(tx,u,shift.caja.sucursalId,'cash.read');
    const movements=shift.movimientoCajasComoTurno.reduce((v,m)=>v.plus(
     m.tipo==='INGRESO'?m.monto:m.monto.neg()),shift.fondoInicial);
-   return {...shift,efectivoCalculado:formatted(movements)};
+   const byMethod=await tx.pago.groupBy({by:['metodo'],where:{turnoId:id},
+    _sum:{monto:true},_count:{id:true},orderBy:{metodo:'asc'}});
+   return {...shift,efectivoCalculado:formatted(movements),
+    cobrosPorMetodo:byMethod.map(m=>({metodo:m.metodo,cantidad:m._count.id,
+     total:formatted(m._sum.monto??new Prisma.Decimal(0))}))};
   });
  }
  async list(u:Principal,q:PageDto){

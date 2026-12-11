@@ -44,7 +44,7 @@ export class FinanceClosingStore{
   const cut=branch.configuracionSucursalesComoSucursal?.horaCorteOperativo??'04:00';
   const {date,from,to}=financialBusinessWindow(q.fechaOperativa,branch.zonaHoraria,cut);
   const span={gte:from,lt:to};
-  const [shifts,openOrders,paid,refunded,suppliers,expenses,sales,ledger,adjustments]=await Promise.all([
+  const [shifts,openOrders,paid,refunded,suppliers,expenses,sales,ledger,adjustments,paidByMethod]=await Promise.all([
    tx.turnoCaja.findMany({where:{fechaOperativa:date,caja:{sucursalId:q.sucursalId}},
     select:{id:true,cajaId:true,cerradaEn:true,fondoInicial:true,
      efectivoEsperado:true,efectivoContado:true,diferencia:true}}),
@@ -62,7 +62,9 @@ export class FinanceClosingStore{
    tx.movimientoFinanciero.aggregate({where:{creadoEn:span,cuenta:{sucursalId:q.sucursalId}},
     _sum:{monto:true},_count:{id:true}}),
    tx.movimientoFinanciero.aggregate({where:{creadoEn:span,cuenta:{sucursalId:q.sucursalId},
-    referenciaTipo:'REVERSA_FINANCIERA'},_sum:{monto:true},_count:{id:true}})
+    referenciaTipo:'REVERSA_FINANCIERA'},_sum:{monto:true},_count:{id:true}}),
+   tx.pago.groupBy({by:['metodo'],where:{cobradoEn:span,cuenta:{orden:{sucursalId:q.sucursalId}}},
+    _sum:{monto:true},_count:{id:true},orderBy:{metodo:'asc'}})
   ]);
   const cashMoves=shifts.length?await tx.movimientoCaja.groupBy({
    by:['tipo'],where:{turnoId:{in:shifts.map(s=>s.id)}},
@@ -78,6 +80,7 @@ export class FinanceClosingStore{
    periodoUtc:{desde:from.toISOString(),hastaExclusivo:to.toISOString()},
    ventas:{cantidad:sales._count.id,total:sum(sales._sum.total)},
    cobros:{cantidad:paid._count.id,total:sum(paid._sum.monto)},
+   cobrosPorMetodo:paidByMethod.map(m=>({metodo:m.metodo,cantidad:m._count.id,total:sum(m._sum.monto)})),
    reembolsos:{cantidad:refunded._count.id,total:sum(refunded._sum.monto)},
    pagosProveedor:{cantidad:suppliers._count.id,total:sum(suppliers._sum.monto)},
    gastosOperativos:{cantidad:expenses._count.id,total:sum(expenses._sum.monto)},

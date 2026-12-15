@@ -74,6 +74,8 @@ export class FinanceClosingStore{
    where:{turnoId:{in:shifts.map(s=>s.id)},tipo:'EGRESO'},orderBy:{creadoEn:'asc'},take:200,
    select:{monto:true,motivo:true,creadoEn:true}
   }):[];
+  const discounted=await tx.venta.aggregate({where:{cerradaEn:span,sucursalId:q.sucursalId,descuentoTotal:{gt:0}},
+   _sum:{descuentoTotal:true},_count:{id:true}});
   const incoming=cashMoves.find(m=>m.tipo==='INGRESO'),outgoing=cashMoves.find(m=>m.tipo==='EGRESO');
   const dayNow=operationalDate(new Date(),branch.zonaHoraria,cut);
   const openShifts=shifts.filter(s=>!s.cerradaEn).length;
@@ -84,6 +86,7 @@ export class FinanceClosingStore{
    periodoUtc:{desde:from.toISOString(),hastaExclusivo:to.toISOString()},
    ventas:{cantidad:sales._count.id,total:sum(sales._sum.total)},
    cobros:{cantidad:paid._count.id,total:sum(paid._sum.monto)},
+   descuentos:{cantidad:discounted?._count?.id??0,total:sum(discounted?._sum?.descuentoTotal)},
    cobrosPorMetodo:paidByMethod.map(m=>({metodo:m.metodo,cantidad:m._count.id,total:sum(m._sum.monto)})),
    reembolsos:{cantidad:refunded._count.id,total:sum(refunded._sum.monto)},
    pagosProveedor:{cantidad:suppliers._count.id,total:sum(suppliers._sum.monto)},

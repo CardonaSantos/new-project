@@ -19,4 +19,5 @@ export class PaymentsService {
  split(actor:Principal,...args:any[]){return this.port.split(actor,...args);}
  splitEqual(actor:Principal,...args:any[]){return this.port.splitEqual(actor,...args);}
  splitOff(actor:Principal,...args:any[]){return this.port.splitOff(actor,...args);}
+ discount(actor:Principal,...args:any[]){return this.port.discount(actor,...args);}
 }

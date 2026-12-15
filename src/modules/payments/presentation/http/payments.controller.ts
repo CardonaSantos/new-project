@@ -5,7 +5,7 @@ import type {Principal} from '../../../auth/application/auth.service.js';
 import {CashService} from '../../application/cash.service.js';
 import {PaymentsService} from '../../application/payments.service.js';
 import {BranchDto,PageDto,RegisterDto,RegisterPatchDto,ShiftOpenDto,ShiftCloseDto,
- ShiftMovementDto,CollectDto,ConfirmAttemptDto,CancelAttemptDto,RefundDto,SplitDto,SplitOffDto,EqualSplitDto,SalesListDto}
+ ShiftMovementDto,CollectDto,ConfirmAttemptDto,CancelAttemptDto,RefundDto,SplitDto,SplitOffDto,DiscountDto,EqualSplitDto,SalesListDto}
  from './dto/payments.dto.js';
 @Controller('cash')
 export class CashController{
@@ -36,6 +36,8 @@ export class AccountsController{
   @Body() d:CollectDto){return this.payments.collect(u,id,d);}
  @Post('order/:orderId/split') split(@CurrentUser() u:Principal,@Param('orderId') id:string,
   @Body() d:SplitDto){return this.payments.split(u,id,d);}
+ @Post(':id/discount') discount(@CurrentUser() u:Principal,@Param('id') id:string,
+  @Body() d:DiscountDto){return this.payments.discount(u,id,d);}
  @Post(':id/split-off') splitOff(@CurrentUser() u:Principal,@Param('id') id:string,
   @Body() d:SplitOffDto){return this.payments.splitOff(u,id,d);}
  @Post('order/:orderId/split-equal') splitEqual(@CurrentUser() u:Principal,

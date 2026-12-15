@@ -37,7 +37,10 @@ export class ConsumptionStore{
    result.push({articuloId:articleId,ubicacionId:p.ubicacionId,loteId:p.loteId,cantidad:take});
    remaining=remaining.minus(take);
   }
-  if(remaining.gt(0))throw new ConflictException('Stock utilizable insuficiente para artículo '+articleId);
+  if(remaining.gt(0)){
+   const article=await tx.articuloInventario.findUnique({where:{id:articleId},select:{nombre:true}});
+   throw new ConflictException('Stock utilizable insuficiente: '+(article?.nombre??articleId));
+  }
   return result;
  }
  private async movementLines(tx:Tx,u:Principal,docId:string,lines:Take[],

@@ -70,6 +70,10 @@ export class FinanceClosingStore{
    by:['tipo'],where:{turnoId:{in:shifts.map(s=>s.id)}},
    _sum:{monto:true},_count:{id:true}
   }):[];
+  const outflows=shifts.length?await tx.movimientoCaja.findMany({
+   where:{turnoId:{in:shifts.map(s=>s.id)},tipo:'EGRESO'},orderBy:{creadoEn:'asc'},take:200,
+   select:{monto:true,motivo:true,creadoEn:true}
+  }):[];
   const incoming=cashMoves.find(m=>m.tipo==='INGRESO'),outgoing=cashMoves.find(m=>m.tipo==='EGRESO');
   const dayNow=operationalDate(new Date(),branch.zonaHoraria,cut);
   const openShifts=shifts.filter(s=>!s.cerradaEn).length;
@@ -89,6 +93,7 @@ export class FinanceClosingStore{
     totalFirmado:sum(adjustments._sum.monto)},
    caja:{turnos:shifts.length,turnosAbiertos:openShifts,
     ingresos:sum(incoming?._sum.monto),egresos:sum(outgoing?._sum.monto),
+    salidas:outflows.map(o=>({motivo:o.motivo,monto:sum(o.monto),creadoEn:o.creadoEn.toISOString()})),
     diferenciaArqueo:diff.toFixed(2)},
    ordenesAbiertas:openOrders,puedeCerrar:canClose,
    advertencias:[...(date>=dayNow?['El día operativo todavía no ha terminado']:[]),

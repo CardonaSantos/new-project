@@ -10,7 +10,7 @@ import {CashStore} from './cash.store.js';
 import {postVerifiedExternalMovement} from '../../../finance/infrastructure/prisma/finance-posting.js';
 import {assertFinancialPeriodOpen} from '../../../finance/infrastructure/prisma/finance-period.guard.js';
 import {salesDateRange,salesSearch} from '../../domain/sales-filter.policy.js';
-import type {CollectDto,ConfirmAttemptDto,RefundDto,SplitDto,EqualSplitDto,SalesListDto} from '../../presentation/http/dto/payments.dto.js';
+import type {CollectDto,ConfirmAttemptDto,RefundDto,SplitDto,SplitOffDto,EqualSplitDto,SalesListDto} from '../../presentation/http/dto/payments.dto.js';
 
 @Injectable()
 export class PaymentsStore{
@@ -27,7 +27,7 @@ export class PaymentsStore{
     tx.cuentaLinea.findMany({where:{cuentaId:id},include:{ordenLinea:true}})]);
    const refunded=payments.reduce((sum,p)=>sum.plus(p.reembolsoPagosComoPago.reduce(
     (s,r)=>s.plus(r.monto),new Prisma.Decimal(0))),new Prisma.Decimal(0));
-   return {id:account.id,ordenId:account.ordenId,sucursalId:account.orden.sucursalId,
+   return {id:account.id,ordenId:account.ordenId,sucursalId:account.orden.sucursalId,nombre:account.nombre,
     estado:account.estado,total:formatted(account.total),pagado:formatted(account.pagado),
     saldo:formatted(Prisma.Decimal.max(0,account.total.minus(account.pagado))),
     reembolsado:formatted(refunded),netoRecibido:formatted(account.pagado.minus(refunded)),
@@ -453,6 +453,54 @@ export class PaymentsStore{
  async split(u:Principal,orderId:string,d:SplitDto){
   return txSerializable(this.db,tx=>runOnce(tx,u,d.claveOperacion,'ACCOUNTS_SPLIT',
    {orderId,...d},()=>this.replaceAccounts(tx,u,orderId,d.cuentas)));
+ }
+ /** Moves some quantities of an unpaid account into a new account of the same order. */
+ async splitOff(u:Principal,accountId:string,d:SplitOffDto){
+  return txSerializable(this.db,tx=>runOnce(tx,u,d.claveOperacion,'ACCOUNT_SPLIT_OFF',
+   {accountId,...d},async()=>{
+    const source=await tx.cuenta.findUnique({where:{id:accountId},include:{
+     orden:true,cuentaLineasComoCuenta:true,pagosComoCuenta:true,intentoPagosComoCuenta:true}});
+    if(!source||source.orden.estado!=='ABIERTA')throw new ConflictException('Orden inexistente o cerrada');
+    await allowed(tx,u,source.orden.sucursalId,'payments.split');
+    if(source.estado!=='ABIERTA'||source.pagado.gt(0)||source.pagosComoCuenta.length||
+     source.intentoPagosComoCuenta.length)
+     throw new ConflictException('Solo se separan productos de una cuenta sin pagos ni intentos');
+    const byLine=new Map(source.cuentaLineasComoCuenta.map(l=>[l.ordenLineaId,l]));
+    const moved=new Map<string,{qty:Prisma.Decimal;amount:Prisma.Decimal}>();
+    for(const item of d.lineas){
+     const row=byLine.get(item.ordenLineaId);
+     if(!row)throw new ConflictException('El producto no pertenece a esta cuenta');
+     if(moved.has(item.ordenLineaId))throw new ConflictException('Producto repetido');
+     const qty=new Prisma.Decimal(item.cantidad);
+     if(!qty.gt(0)||qty.decimalPlaces()>3||qty.gt(row.cantidadAsignada))
+      throw new BadRequestException('Cantidad a separar inválida');
+     const amount=qty.eq(row.cantidadAsignada)?row.importeAsignado:
+      row.importeAsignado.mul(qty).div(row.cantidadAsignada).toDecimalPlaces(2,Prisma.Decimal.ROUND_HALF_UP);
+     moved.set(item.ordenLineaId,{qty,amount});
+    }
+    const remainingQty=source.cuentaLineasComoCuenta.reduce((n,l)=>
+     n.plus(l.cantidadAsignada.minus(moved.get(l.ordenLineaId)?.qty??0)),new Prisma.Decimal(0));
+    if(!remainingQty.gt(0))
+     throw new ConflictException('Deja al menos un producto en la cuenta original');
+    const siblings=await tx.cuenta.count({where:{ordenId:source.ordenId}});
+    const created=await tx.cuenta.create({data:{ordenId:source.ordenId,
+     nombre:d.nombre?.trim()||'Cuenta '+(siblings+1),
+     total:[...moved.values()].reduce((s,m)=>s.plus(m.amount),new Prisma.Decimal(0)),
+     cuentaLineasComoCuenta:{create:[...moved].map(([ordenLineaId,m])=>({ordenLineaId,
+      cantidadAsignada:m.qty,importeAsignado:m.amount}))}}});
+    let newSourceTotal=new Prisma.Decimal(0);
+    for(const row of source.cuentaLineasComoCuenta){
+     const m=moved.get(row.ordenLineaId);
+     const qty=row.cantidadAsignada.minus(m?.qty??0),amount=row.importeAsignado.minus(m?.amount??0);
+     if(qty.lte(0)){await tx.cuentaLinea.delete({where:{id:row.id}});continue}
+     if(m)await tx.cuentaLinea.update({where:{id:row.id},data:{cantidadAsignada:qty,importeAsignado:amount}});
+     newSourceTotal=newSourceTotal.plus(amount);
+    }
+    await tx.cuenta.update({where:{id:source.id},data:{total:newSourceTotal}});
+    await audit(tx,u,source.orden.sucursalId,'ACCOUNT_SPLIT_OFF','Cuenta',source.id,
+     {nuevaCuentaId:created.id,productos:moved.size});
+    return {orderId:source.ordenId,cuentaId:created.id,origenId:source.id};
+   }));
  }
  async splitEqual(u:Principal,orderId:string,d:EqualSplitDto){
   return txSerializable(this.db,tx=>runOnce(tx,u,d.claveOperacion,'ACCOUNTS_SPLIT_EQUAL',

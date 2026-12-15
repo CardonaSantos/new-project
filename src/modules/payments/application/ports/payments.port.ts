@@ -15,4 +15,5 @@ export abstract class PaymentsPort{
  abstract sales(actor:Principal,...args:any[]):Promise<any>;
  abstract split(actor:Principal,...args:any[]):Promise<any>;
  abstract splitEqual(actor:Principal,...args:any[]):Promise<any>;
+ abstract splitOff(actor:Principal,...args:any[]):Promise<any>;
 }

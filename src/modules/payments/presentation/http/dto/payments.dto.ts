@@ -88,6 +88,16 @@ export class SplitDto{
  @Type(()=>AccountAllocationDto) cuentas!:AccountAllocationDto[];
  @IsString() @MinLength(6) @MaxLength(120) claveOperacion!:string;
 }
+export class SplitOffItemDto{
+ @IsString() ordenLineaId!:string;
+ @Matches(quantity) cantidad!:string;
+}
+export class SplitOffDto{
+ @IsArray() @ArrayMinSize(1) @ArrayMaxSize(100) @ValidateNested({each:true})
+ @Type(()=>SplitOffItemDto) lineas!:SplitOffItemDto[];
+ @IsOptional() @IsString() @MinLength(1) @MaxLength(120) nombre?:string;
+ @IsString() @MinLength(6) @MaxLength(120) claveOperacion!:string;
+}
 export class EqualSplitDto{
  @IsInt() @Min(2) @Max(20) personas!:number;
  @IsString() @MinLength(6) @MaxLength(120) claveOperacion!:string;

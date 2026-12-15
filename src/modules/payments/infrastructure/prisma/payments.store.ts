@@ -341,7 +341,8 @@ export class PaymentsStore{
  async sale(u:Principal,id:string){
   return txSerializable(this.db,async tx=>{
    const sale=await tx.venta.findUnique({where:{id},
-    include:{ventaLineasComoVenta:true,cuenta:{include:{orden:{select:{
+    include:{ventaLineasComoVenta:true,cuenta:{include:{pagosComoCuenta:{orderBy:{cobradoEn:'asc'},select:{id:true,metodo:true,monto:true,
+      referencia:true,codigoAutorizacion:true}},orden:{select:{
      id:true,numero:true,modalidad:true,estado:true,
      cliente:{select:{id:true,nombre:true}}}}}}}});
    if(!sale)throw new NotFoundException('Venta inexistente');

@@ -10,7 +10,7 @@ import {CashStore} from './cash.store.js';
 import {postVerifiedExternalMovement} from '../../../finance/infrastructure/prisma/finance-posting.js';
 import {assertFinancialPeriodOpen} from '../../../finance/infrastructure/prisma/finance-period.guard.js';
 import {salesDateRange,salesSearch} from '../../domain/sales-filter.policy.js';
-import type {CollectDto,ConfirmAttemptDto,RefundDto,SplitDto,SplitOffDto,EqualSplitDto,SalesListDto} from '../../presentation/http/dto/payments.dto.js';
+import type {CollectDto,ConfirmAttemptDto,RefundDto,SplitDto,SplitOffDto,DiscountDto,EqualSplitDto,SalesListDto} from '../../presentation/http/dto/payments.dto.js';
 
 @Injectable()
 export class PaymentsStore{
@@ -453,6 +453,55 @@ export class PaymentsStore{
  async split(u:Principal,orderId:string,d:SplitDto){
   return txSerializable(this.db,tx=>runOnce(tx,u,d.claveOperacion,'ACCOUNTS_SPLIT',
    {orderId,...d},()=>this.replaceAccounts(tx,u,orderId,d.cuentas)));
+ }
+ /** Applies a percentage or fixed discount to an unpaid account; it lands on the order lines. */
+ async discount(u:Principal,accountId:string,d:DiscountDto){
+  return txSerializable(this.db,tx=>runOnce(tx,u,d.claveOperacion,'ACCOUNT_DISCOUNT',
+   {accountId,...d},async()=>{
+    const account=await tx.cuenta.findUnique({where:{id:accountId},include:{orden:true,
+     cuentaLineasComoCuenta:true,pagosComoCuenta:true,intentoPagosComoCuenta:true}});
+    if(!account||account.orden.estado!=='ABIERTA')throw new ConflictException('Orden inexistente o cerrada');
+    await allowed(tx,u,account.orden.sucursalId,'payments.collect');
+    if(account.estado!=='ABIERTA'||account.pagado.gt(0)||account.pagosComoCuenta.length||
+     account.intentoPagosComoCuenta.length)
+     throw new ConflictException('El descuento se aplica antes de cobrar: la cuenta ya tiene pagos o intentos');
+    const lines=account.cuentaLineasComoCuenta.filter(l=>l.importeAsignado.gt(0));
+    const base=lines.reduce((s,l)=>s.plus(l.importeAsignado),new Prisma.Decimal(0));
+    if(!base.eq(account.total)||!base.gt(0))throw new ConflictException('Asignaciones de cuenta no concilian');
+    const value=new Prisma.Decimal(d.valor);
+    if(d.tipo==='PORCENTAJE'&&value.gt(100))throw new BadRequestException('El porcentaje no puede pasar de 100');
+    const amount=d.tipo==='PORCENTAJE'?
+     base.mul(value).div(100).toDecimalPlaces(2,Prisma.Decimal.ROUND_HALF_UP):value.toDecimalPlaces(2);
+    if(!amount.gt(0)||amount.gte(base))
+     throw new BadRequestException('El descuento debe ser mayor a cero y menor al total de la cuenta');
+    // Proportional shares in cents; leftover cents go to the largest fractions so the sum is exact.
+    const shares=lines.map(l=>{
+     const exact=amount.mul(l.importeAsignado).div(base);
+     const floor=exact.toDecimalPlaces(2,Prisma.Decimal.ROUND_DOWN);
+     return {line:l,share:floor,fraction:exact.minus(floor)};
+    });
+    let left=amount.minus(shares.reduce((s,x)=>s.plus(x.share),new Prisma.Decimal(0)));
+    for(const x of [...shares].sort((a,b)=>b.fraction.comparedTo(a.fraction))){
+     if(left.lte(0))break;
+     x.share=x.share.plus('0.01');left=left.minus('0.01');
+    }
+    for(const x of shares){
+     if(!x.share.gt(0))continue;
+     await tx.ordenLinea.update({where:{id:x.line.ordenLineaId},data:{descuento:{increment:x.share}}});
+     await tx.cuentaLinea.update({where:{id:x.line.id},data:{importeAsignado:{decrement:x.share}}});
+    }
+    const newTotal=base.minus(amount);
+    await tx.cuenta.update({where:{id:account.id},data:{total:newTotal}});
+    const orderLines=(await tx.ordenLinea.findMany({where:{ordenId:account.ordenId}})).filter(x=>!x.canceladaEn);
+    const subtotal=orderLines.reduce((s,x)=>s.plus(x.subtotal),new Prisma.Decimal(0));
+    const discountTotal=orderLines.reduce((s,x)=>s.plus(x.descuento),new Prisma.Decimal(0));
+    await tx.orden.update({where:{id:account.ordenId},data:{subtotal,descuentoTotal:discountTotal,
+     total:subtotal.minus(discountTotal),version:{increment:1}}});
+    await audit(tx,u,account.orden.sucursalId,'ACCOUNT_DISCOUNT','Cuenta',account.id,{
+     tipo:d.tipo,valor:d.valor,monto:formatted(amount),motivo:d.motivo.trim(),
+     totalAnterior:formatted(base),totalNuevo:formatted(newTotal)});
+    return {cuentaId:account.id,descuento:formatted(amount),total:formatted(newTotal)};
+   }));
  }
  /** Moves some quantities of an unpaid account into a new account of the same order. */
  async splitOff(u:Principal,accountId:string,d:SplitOffDto){

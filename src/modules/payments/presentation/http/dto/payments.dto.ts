@@ -88,6 +88,12 @@ export class SplitDto{
  @Type(()=>AccountAllocationDto) cuentas!:AccountAllocationDto[];
  @IsString() @MinLength(6) @MaxLength(120) claveOperacion!:string;
 }
+export class DiscountDto{
+ @IsIn(['PORCENTAJE','MONTO']) tipo!:'PORCENTAJE'|'MONTO';
+ @Matches(cash) valor!:string;
+ @IsString() @MinLength(3) @MaxLength(300) motivo!:string;
+ @IsString() @MinLength(6) @MaxLength(120) claveOperacion!:string;
+}
 export class SplitOffItemDto{
  @IsString() ordenLineaId!:string;
  @Matches(quantity) cantidad!:string;

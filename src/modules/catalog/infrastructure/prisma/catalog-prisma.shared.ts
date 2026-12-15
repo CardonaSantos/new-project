@@ -5,7 +5,9 @@ import type {CatalogScope} from '../../application/ports/catalog.repository.port
 import {requireInventoryLink,type CatalogProductType} from '../../domain/catalog.policy.js';
 
 export type Tx=Prisma.TransactionClient;
-export const serial={isolationLevel:Prisma.TransactionIsolationLevel.Serializable};
+// Publishing a menu verifies every presentation inside one transaction; Prisma's default 5 s timeout
+// is not enough for a full menu (80+ presentations), so give catalog transactions room.
+export const serial={isolationLevel:Prisma.TransactionIsolationLevel.Serializable,maxWait:10000,timeout:60000};
 export const productInclude={
  categoria:true,medios:{include:{media:true},orderBy:{orden:'asc' as const}},
  varianteProductosComoProducto:{include:{

@@ -96,7 +96,7 @@ export class CustomersStore extends CustomersPort implements CustomerSelectionPo
   }});
   return result;
  }
- private async event(tx:Tx,actor:Principal,branch:string,action:string,entity:string,id:string,
+ private async event(tx:Tx,actor:Pick<Principal,'id'>,branch:string,action:string,entity:string,id:string,
   fields:string[]=[]){
   // Nunca persistir NIT, teléfono, email, coordenadas, dirección ni notas en los eventos.
   await tx.eventoAuditoria.create({data:{usuarioId:actor.id,sucursalId:branch,
@@ -145,6 +145,17 @@ export class CustomersStore extends CustomersPort implements CustomerSelectionPo
   const customer=await this.readableInTx(transaction,actorId,branchId,clienteId);
   if(!customer.activo)throw new ConflictException('Cliente inactivo');
  }
+ async createForOrderInTx(transaction:unknown,actorId:string,branchId:string,
+  customer:{nombre:string;telefono?:string|null}):Promise<string>{
+  const tx=transaction as Tx;
+  await this.branch(tx,branchId);
+  const data=policy(()=>({nombre:normalizeCustomerName(customer.nombre),
+   telefono:cleanOptional(customer.telefono)}));
+  const row=await tx.cliente.create({data});
+  await tx.clienteSucursal.create({data:{clienteId:row.id,sucursalId:branchId}});
+  await this.event(tx,{id:actorId},branchId,'CUSTOMER_CREATED','Cliente',row.id);
+  return row.id;
+ }
  async list(actor:Principal,q:CustomerQuery){
   return this.atomic(async tx=>{
    await this.require(tx,actor.id,q.sucursalId,'customers.read');
@@ -173,9 +184,11 @@ export class CustomersStore extends CustomersPort implements CustomerSelectionPo
    await this.require(tx,actor.id,q.sucursalId,'customers.read');
    await this.branch(tx,q.sucursalId);
    const global=await this.has(tx,actor.id,q.sucursalId,'customers.global.manage',true);
+   // Every typed word must appear, in any order ("camposeco julio" finds "Julio Camposeco").
+   const words=q.search?.trim().split(/\s+/).filter(Boolean)??[];
    const filter:Prisma.ClienteWhereInput={activo:true,
     ...(q.cursor?{id:{gt:q.cursor}}:{}),
-    ...(q.search?.trim()?{nombre:{contains:q.search.trim(),mode:'insensitive'}}:{})};
+    ...(words.length?{AND:words.map(word=>({nombre:{contains:word,mode:'insensitive' as const}}))}:{})};
    const where:Prisma.ClienteWhereInput=global?filter:{AND:[scope(q.sucursalId),filter]};
    const rows=await tx.cliente.findMany({where,select:{id:true,nombre:true},
     orderBy:{id:'asc'},take:q.limit+1});

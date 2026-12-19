@@ -1,4 +1,4 @@
-import {ArrayMaxSize,ArrayMinSize,IsArray,IsBoolean,IsEnum,IsInt,IsOptional,IsString,Matches,Max,MaxLength,Min,MinLength,ValidateNested} from 'class-validator';
+import {ArrayMaxSize,ArrayMinSize,IsArray,IsBoolean,IsEnum,IsInt,IsObject,IsOptional,IsString,Matches,Max,MaxLength,Min,MinLength,ValidateNested} from 'class-validator';
 import {Type} from 'class-transformer';
 import {PaymentPartDto} from '../../../../payments/presentation/http/dto/payments.dto.js';
 const Q=/^(?!0(?:\.0{1,3})?$)(?:0|[1-9]\d{0,13})(?:\.\d{1,3})?$/;
@@ -22,6 +22,11 @@ export class HistoryQueryDto{
  @IsOptional() @IsInt() @Type(()=>Number) @Min(1) page=1;
  @IsOptional() @IsInt() @Type(()=>Number) @Min(1) @Max(100) limit=30;
 }
+/** Customer typed while taking the order; created inside the order's own transaction. */
+export class NewCustomerDto{
+ @IsString() @MinLength(2) @MaxLength(180) nombre!:string;
+ @IsOptional() @IsString() @MaxLength(45) telefono?:string;
+}
 export class CreateOrderDto{
  @IsString() sucursalId!:string;
  @IsEnum(['MESA','MOSTRADOR','PARA_LLEVAR','DELIVERY']) modalidad!:'MESA'|'MOSTRADOR'|'PARA_LLEVAR'|'DELIVERY';
@@ -32,6 +37,8 @@ export class CreateOrderDto{
  // the table is already occupied (its headcount, once set, isn't silently overwritten).
  @IsOptional() @IsInt() @Min(1) @Max(100) personas?:number;
  @IsOptional() @IsString() clienteId?:string;
+ // Excluyente con clienteId.
+ @IsOptional() @IsObject() @ValidateNested() @Type(()=>NewCustomerDto) clienteNuevo?:NewCustomerDto;
  @IsOptional() @IsString() @MaxLength(500) observaciones?:string;
  // Only read when modalidad==='DELIVERY'; createCoreTx chains the Entrega in the same transaction.
  @IsOptional() @IsString() @MinLength(5) @MaxLength(500) direccionTexto?:string;
@@ -72,6 +79,7 @@ export class EditLineDto{
 export class EditOrderDto{
  @IsOptional() @IsString() @MaxLength(500) observaciones?:string;
  @IsOptional() @IsString() clienteId?:string;
+ @IsOptional() @IsObject() @ValidateNested() @Type(()=>NewCustomerDto) clienteNuevo?:NewCustomerDto;
  @IsInt() @Type(()=>Number) @Min(1) version!:number;
 }
 export class ReasonDto{

@@ -279,12 +279,17 @@ export class OrderStore{
     throw new BadRequestException('Los datos de entrega solo aplican en modalidad DELIVERY');
    if(d.modalidad!=='MESA'&&d.personas)
     throw new BadRequestException('personas solo aplica en modalidad MESA');
+   if(d.clienteId&&d.clienteNuevo)
+    throw new BadRequestException('Indica un cliente existente o uno nuevo, no ambos');
    if(d.clienteId)await this.customerSelection.assertSelectableInTx(tx,u.id,d.sucursalId,d.clienteId);
+   const clienteId=d.clienteNuevo
+    ?await this.customerSelection.createForOrderInTx(tx,u.id,d.sucursalId,d.clienteNuevo)
+    :d.clienteId;
    const occupant=d.mesaId?await this.tables.findOrOpen(tx,u,d.mesaId,d.sucursalId,d.personas):null;
    const order=await tx.orden.create({data:{
     sucursalId:d.sucursalId,numero:'ORD-'+randomUUID().slice(0,12),
     modalidad:d.modalidad,origen:d.origen??'CAJA',usuarioId:u.id,
-    ocupacionMesaId:occupant?.id,clienteId:d.clienteId,observaciones:d.observaciones,
+    ocupacionMesaId:occupant?.id,clienteId,observaciones:d.observaciones,
     claveOperacion:d.claveOperacion,solicitudHash:sha({actor:u.id,request:d})
    }});
    await tx.cuenta.create({data:{ordenId:order.id,nombre:'Cuenta principal'}});
@@ -400,11 +405,17 @@ export class OrderStore{
    const order=await this.order(tx,id);
    await this.engine.allowed(tx,u.id,'orders.manage',order.sucursalId);
    if(order.estado!=='ABIERTA')throw new ConflictException('Orden no editable');
+   if(d.clienteId&&d.clienteNuevo)
+    throw new BadRequestException('Indica un cliente existente o uno nuevo, no ambos');
    if(d.clienteId)await this.customerSelection.assertSelectableInTx(tx,u.id,order.sucursalId,d.clienteId);
+   // A stale version below rolls this customer back together with the whole transaction.
+   const clienteId=d.clienteNuevo
+    ?await this.customerSelection.createForOrderInTx(tx,u.id,order.sucursalId,d.clienteNuevo)
+    :d.clienteId;
    const updated=await tx.orden.updateMany({where:{id,version:d.version,estado:'ABIERTA'},
     data:{version:{increment:1},
      ...(d.observaciones!==undefined?{observaciones:d.observaciones}:{}),
-     ...(d.clienteId!==undefined?{clienteId:d.clienteId}:{})}});
+     ...(clienteId!==undefined?{clienteId}:{})}});
    if(updated.count!==1)throw new ConflictException('Orden modificada concurrentemente: actualice los datos');
    await audit(tx,u,'ORDER_UPDATED','Orden',id,order.sucursalId);
    await outbox(tx,'ORDER_UPDATED','Orden',id,order.sucursalId);

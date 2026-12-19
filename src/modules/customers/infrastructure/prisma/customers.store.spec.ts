@@ -62,4 +62,31 @@ describe('Customer privacy enforcement',()=>{
    .resolves.toBeUndefined();
   expect(db.$transaction).not.toHaveBeenCalled();
  });
+ it('creates a walk-in customer linked to the branch on the caller transaction',async()=>{
+  const tx={
+   sucursal:{findUnique:vi.fn().mockResolvedValue({id:'branch-a',activa:true})},
+   cliente:{create:vi.fn().mockResolvedValue({id:'c-new'})},
+   clienteSucursal:{create:vi.fn().mockResolvedValue({})},
+   eventoAuditoria:{create:vi.fn().mockResolvedValue({})},
+   eventoOutbox:{create:vi.fn().mockResolvedValue({})}
+  };
+  const db={$transaction:vi.fn()} as unknown as PrismaService;
+  const store=new CustomersStore(db);
+  await expect(store.createForOrderInTx(tx,'employee','branch-a',
+   {nombre:'  Julio   Camposeco ',telefono:' '})).resolves.toBe('c-new');
+  expect(tx.cliente.create).toHaveBeenCalledWith({data:{nombre:'Julio Camposeco',telefono:null}});
+  expect(tx.clienteSucursal.create)
+   .toHaveBeenCalledWith({data:{clienteId:'c-new',sucursalId:'branch-a'}});
+  expect(db.$transaction).not.toHaveBeenCalled();
+ });
+ it('searches customer options by every word, in any order',async()=>{
+  const findMany=vi.fn().mockResolvedValue([]);
+  const tx={usuarioRol:{findFirst:vi.fn().mockResolvedValue({id:'grant'})},
+   sucursal:{findUnique:vi.fn().mockResolvedValue({id:'branch-a',activa:true})},
+   cliente:{findMany}};
+  const store=new CustomersStore({$transaction:vi.fn(async fn=>fn(tx))} as unknown as PrismaService);
+  await store.options(actor,{sucursalId:'branch-a',search:' camposeco  julio ',limit:20});
+  expect(findMany.mock.calls[0][0].where.AND.map((x:any)=>x.nombre.contains))
+   .toEqual(['camposeco','julio']);
+ });
 });

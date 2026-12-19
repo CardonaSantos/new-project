@@ -31,4 +31,8 @@ export abstract class CustomerSelectionPort{
   sucursalId:string,clienteId:string):Promise<void>;
  abstract assertSelectableInTx(transaction:unknown,actorId:string,
   sucursalId:string,clienteId:string):Promise<void>;
+ // Customer typed while taking an order: the caller's order permission is the grant,
+ // so no customers.* permission is required. Returns the new customer id.
+ abstract createForOrderInTx(transaction:unknown,actorId:string,sucursalId:string,
+  customer:{nombre:string;telefono?:string|null}):Promise<string>;
 }

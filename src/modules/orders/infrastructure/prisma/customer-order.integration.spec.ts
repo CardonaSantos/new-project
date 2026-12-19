@@ -29,7 +29,8 @@ function rig(){
  const engine={tx:vi.fn(async(run:(tx:any)=>Promise<any>)=>run(tx)),
   allowed:vi.fn().mockResolvedValue(undefined)};
  const customer={assertVisibleInTx:vi.fn().mockResolvedValue(undefined),
-  assertSelectableInTx:vi.fn().mockResolvedValue(undefined)};
+  assertSelectableInTx:vi.fn().mockResolvedValue(undefined),
+  createForOrderInTx:vi.fn().mockResolvedValue('customer-new')};
  const store=new OrderStore(
   {} as PrismaService,engine as unknown as InventoryPostingEngine,
   {} as IdentityRepository,{} as TableStore,
@@ -112,6 +113,24 @@ describe('ORD-A ↔ DEL-A D1 integration (transaction boundary)',()=>{
   expect(h.customer.assertVisibleInTx).not.toHaveBeenCalled();
   expect(h.customer.assertSelectableInTx).not.toHaveBeenCalled();
   expect(h.tx.orden.create).toHaveBeenCalledOnce();
+ });
+ it('creates a typed customer in the same tx, without customers.* checks',async()=>{
+  const h=rig();
+  await h.store.create(principal,{...create(undefined,'ORD:CUST:NEW:1'),
+   clienteNuevo:{nombre:'Julio Camposeco'}});
+  expect(h.customer.createForOrderInTx)
+   .toHaveBeenCalledExactlyOnceWith(h.tx,principal.id,'branch-a',{nombre:'Julio Camposeco'});
+  expect(h.customer.assertSelectableInTx).not.toHaveBeenCalled();
+  expect(h.tx.orden.create).toHaveBeenCalledWith({data:expect.objectContaining({
+   clienteId:'customer-new'
+  })});
+ });
+ it('rejects an existing and a new customer together, before writing anything',async()=>{
+  const h=rig();
+  await expect(h.store.create(principal,{...create('customer-a','ORD:CUST:BOTH:1'),
+   clienteNuevo:{nombre:'Julio'}})).rejects.toThrow('no ambos');
+  expect(h.customer.createForOrderInTx).not.toHaveBeenCalled();
+  expect(h.tx.orden.create).not.toHaveBeenCalled();
  });
  it('uses persisted order branch in edit, never caller-selected branch',async()=>{
   const h=rig();

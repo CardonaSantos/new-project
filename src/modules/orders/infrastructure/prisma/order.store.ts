@@ -6,7 +6,7 @@ import {IdentityRepository} from '../../../auth/application/ports/identity.repos
 import type {Principal} from '../../../auth/application/auth.service.js';
 import {InventoryPostingEngine} from '../../../inventory/infrastructure/prisma/inventory-posting.engine.js';
 import {variantPrice,modifierPrice} from '../../../catalog/infrastructure/prisma/catalog-prisma.shared.js';
-import {appendOrderNote,decimal,distinct,price,qty,requireNote,sha} from '../../domain/order.policy.js';
+import {appendOrderNote,decimal,distinct,lineName,price,qty,requireNote,sha} from '../../domain/order.policy.js';
 import {audit,outbox,runOnce,orderInclude,type Tx} from './order-shared.js';
 import {TableStore} from './table.store.js';
 import {orderSearch} from './order-search.js';
@@ -106,8 +106,8 @@ export class OrderStore{
    if(!recipeId)throw new ConflictException('Variante preparada sin receta publicada');
   }else if(variant.producto.tipo==='INVENTARIABLE'&&!variant.articuloInventarioId)
    throw new ConflictException('Variante inventariable sin artículo asociado');
-  return {varianteId:variant.id,nombre:variant.producto.nombre+
-   (variant.nombre? ' — '+variant.nombre:''),cantidad:count,unit,total,
+  return {varianteId:variant.id,nombre:lineName(variant.producto.nombre,variant.nombre),
+   cantidad:count,unit,total,
    discount,recetaVersionId:recipeId,modifiers:prices,composition:snapshot,
    notas:item.notasCocina?.trim()??null};
  }

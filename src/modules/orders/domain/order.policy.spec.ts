@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {decimal,key,price,qty,distinct,sha} from './order.policy.js';
+import {decimal,key,price,qty,distinct,sha,lineName} from './order.policy.js';
 import {Prisma} from '../../../generated/prisma/client.js';
 describe('ORD-A basic invariants',()=>{
  it('rejects zero and unsafe quantities',()=>{
@@ -9,6 +9,11 @@ describe('ORD-A basic invariants',()=>{
  it('keeps monetary rounding at 2 decimals and stable hashes',()=>{
   expect(price(new Prisma.Decimal('10.235'))).toBe('10.24');
   expect(sha({a:1})).toBe(sha({a:1}));
+ });
+ it('names a line by its product unless the presentation was chosen',()=>{
+  expect(lineName('Vaso de agua','Única')).toBe('Vaso de agua');
+  expect(lineName('Vaso de agua',null)).toBe('Vaso de agua');
+  expect(lineName('Vaso de leche','Deslactosada')).toBe('Vaso de leche — Deslactosada');
  });
  it('requires a stable command key and distinct modifiers',()=>{
   expect(()=>key('x')).toThrow();

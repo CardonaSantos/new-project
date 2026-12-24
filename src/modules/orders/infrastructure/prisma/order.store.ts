@@ -6,7 +6,7 @@ import {IdentityRepository} from '../../../auth/application/ports/identity.repos
 import type {Principal} from '../../../auth/application/auth.service.js';
 import {InventoryPostingEngine} from '../../../inventory/infrastructure/prisma/inventory-posting.engine.js';
 import {variantPrice,modifierPrice} from '../../../catalog/infrastructure/prisma/catalog-prisma.shared.js';
-import {decimal,distinct,price,qty,requireNote,sha} from '../../domain/order.policy.js';
+import {appendOrderNote,decimal,distinct,price,qty,requireNote,sha} from '../../domain/order.policy.js';
 import {audit,outbox,runOnce,orderInclude,type Tx} from './order-shared.js';
 import {TableStore} from './table.store.js';
 import {PaymentsStore} from '../../../payments/infrastructure/prisma/payments.store.js';
@@ -25,6 +25,18 @@ type ModifierSnapshot={id:string;nombre:string;unit:Prisma.Decimal};
 type QuotedLine={varianteId:string;nombre:string;cantidad:Prisma.Decimal;unit:Prisma.Decimal;
  total:Prisma.Decimal;discount:Prisma.Decimal;recetaVersionId:string|null;
  modifiers:ModifierSnapshot[];composition:IngredientModifierSnapshot[];notas:string|null};
+/** At the till people remember who or which table, not the order number. */
+function orderSearch(term?:string):Prisma.OrdenWhereInput{
+ const search=term?.trim();
+ if(!search)return {};
+ const mesa=(numero:string):Prisma.OrdenWhereInput=>
+  ({ocupacionMesa:{mesa:{numero:{equals:numero,mode:'insensitive'}}}});
+ // "mesa 3" or a bare short number means the table: order numbers contain digits everywhere.
+ const table=/^mesa\s*([\w-]+)$/i.exec(search)?.[1]??(/^\d{1,3}$/.test(search)?search:null);
+ if(table)return mesa(table);
+ return {OR:[{numero:{contains:search,mode:'insensitive'}},
+  {cliente:{nombre:{contains:search,mode:'insensitive'}}},mesa(search)]};
+}
 @Injectable()
 export class OrderStore{
  constructor(private readonly db:PrismaService,private readonly engine:InventoryPostingEngine,
@@ -194,7 +206,7 @@ export class OrderStore{
    await this.engine.allowed(tx,u.id,'orders.read',q.sucursalId);
    const where:Prisma.OrdenWhereInput={sucursalId:q.sucursalId,
     ...(q.estado?{estado:q.estado}:{}),...(q.modalidad?{modalidad:q.modalidad}:{}),
-    ...(q.search?{numero:{contains:q.search,mode:'insensitive'}}:{}),
+    ...orderSearch(q.search),
     ...(q.clienteId?{clienteId:q.clienteId}:{})};
    const [data,total]=await Promise.all([
     tx.orden.findMany({where,select:{id:true,numero:true,modalidad:true,origen:true,
@@ -236,7 +248,7 @@ export class OrderStore{
    const where:Prisma.OrdenWhereInput={
     sucursalId:q.sucursalId,estado:q.estado??'ABIERTA',
     ...(q.modalidad?{modalidad:q.modalidad}:{}),
-    ...(q.search?{numero:{contains:q.search,mode:'insensitive'}}:{})};
+    ...orderSearch(q.search)};
    const [rows,total]=await Promise.all([
     tx.orden.findMany({where,include:{
      ocupacionMesa:{select:{id:true,mesa:{select:{id:true,numero:true,sala:{select:{nombre:true}}}}}},
@@ -429,6 +441,9 @@ export class OrderStore{
     const order=await this.order(tx,id);
     await this.engine.allowed(tx,u.id,'orders.manage',order.sucursalId);
     if(order.estado!=='ABIERTA')throw new ConflictException('Orden no editable');
+    // Saved with the lines, in the same transaction, so a retry cannot add the note twice.
+    const observaciones=appendOrderNote(order.observaciones,d.observaciones);
+    if(observaciones)await tx.orden.update({where:{id},data:{observaciones}});
     for(const item of d.lineas)await this.insertLine(tx,id,await this.quote(tx,u,order.sucursalId,item));
     await this.recalc(tx,id);
     const config=await tx.configuracionSucursal.findUnique({where:{sucursalId:order.sucursalId}});

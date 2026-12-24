@@ -66,6 +66,7 @@ export class AddItemsDto{
  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(100) @ValidateNested({each:true})
  @Type(()=>OrderItemDto) lineas!:OrderItemDto[];
  @IsOptional() @IsBoolean() enviarCocina?:boolean;
+ @IsOptional() @IsString() @MaxLength(500) observaciones?:string;
  @IsString() @MinLength(6) @MaxLength(120) claveOperacion!:string;
 }
 export class EditLineDto{

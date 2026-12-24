@@ -20,6 +20,15 @@ export function distinct<T>(items:T[],extract:(t:T)=>string,label:string){
  if(new Set(items.map(extract)).size!==items.length)
   throw new ConflictException(label+' duplicado');
 }
+/** A later round adds to the order note; it never replaces what the kitchen already read. */
+export function appendOrderNote(current:string|null,added?:string){
+ const note=added?.trim();
+ if(!note)return undefined;
+ const joined=current?.trim()?current.trim()+' · '+note:note;
+ if(joined.length>500)
+  throw new BadRequestException('Las observaciones del pedido no pueden pasar de 500 caracteres en total');
+ return joined;
+}
 export function requireNote(note:string){
  if(!note?.trim()||note.trim().length<5)
   throw new BadRequestException('Se requiere motivo de al menos 5 caracteres');

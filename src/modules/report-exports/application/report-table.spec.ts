@@ -84,6 +84,11 @@ describe('REP-exports: XLSX renderer (ExcelJS)',()=>{
  });
 });
 
+// pdf-parse bundles a 2018 pdf.js that rejects some valid PDFKit files ("bad XRef entry"),
+// depending on their size and on what else shares the Buffer pool. Page dictionaries are stored
+// uncompressed, so counting them is enough where only the page count matters.
+const pageCount=(pdf:Buffer)=>pdf.toString('latin1').match(/\/Type \/Page\b/g)?.length??0;
+
 describe('REP-exports: PDF renderer (pdfkit)',()=>{
  it('produces a real, parseable PDF with the report title and business data, no raw ids',async()=>{
   const buffer=await renderPdf(sample);
@@ -96,9 +101,8 @@ describe('REP-exports: PDF renderer (pdfkit)',()=>{
  it('skips the redundant daily page for a single-day report but keeps it for a range',async()=>{
   const oneDay=await renderPdf({...sample,periodo:{...sample.periodo,desde:'2026-10-30',hasta:'2026-10-30'}});
   const multiDay=await renderPdf(sample);
-  const oneDayPages=(await pdfParse(oneDay)).numpages;
-  const multiDayPages=(await pdfParse(multiDay)).numpages;
-  expect(multiDayPages).toBeGreaterThan(oneDayPages);
+  expect(pageCount(oneDay)).toBe(2); // cover + detail
+  expect(pageCount(multiDay)).toBe(3); // cover + daily + detail
  });
  it('supports an empty dataset without throwing',async()=>{
   const buffer=await renderPdf({...sample,data:[],meta:{total:0}});

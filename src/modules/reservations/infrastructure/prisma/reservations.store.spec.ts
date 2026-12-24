@@ -25,6 +25,7 @@ function rig(){
   ocupacionMesa:{count:vi.fn().mockResolvedValue(0),findMany:vi.fn().mockResolvedValue([]),
    createMany:vi.fn().mockResolvedValue({count:1})},
   eventoReserva:{create:vi.fn()},
+  recordatorioReserva:{updateMany:vi.fn().mockResolvedValue({count:0})},
   eventoAuditoria:{create:vi.fn()},
   eventoOutbox:{create:vi.fn()}
  };
@@ -76,6 +77,9 @@ describe('RSV-A serializable reservation invariants',()=>{
   expect(r.estado).toEqual('COMPLETADA');
   expect(tx.eventoReserva.create).toHaveBeenCalledOnce();
   expect(tx.eventoOutbox.create).toHaveBeenCalledTimes(2);
+  expect(tx.recordatorioReserva.updateMany).toHaveBeenCalledWith({
+   where:{reservaId:r.id,estado:'PENDIENTE'},data:{estado:'CANCELADO'}
+  });
  });
  it('keeps authorized retries idempotent after the original booking window',async()=>{
   const {store,tx}=rig();

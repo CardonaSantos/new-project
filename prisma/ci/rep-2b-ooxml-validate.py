@@ -11,6 +11,7 @@ not that it matches one writer's internal layout choices.
 """
 from pathlib import Path
 import re
+import zlib
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
@@ -34,8 +35,17 @@ with ZipFile(xlsx) as archive:
     for part in sheet_parts:
         sheet = xml[part]
         assert sheet.find("m:sheetData", NS) is not None
-    summary = archive.read(sheet_parts[0]).decode()
-    diario = archive.read(sheet_parts[1]).decode()
+    # ExcelJS stores cell text once in xl/sharedStrings.xml and the cells only hold an
+    # index, so the text of a sheet has to be resolved through that table.
+    shared = ["".join(t.text or "" for t in item.iter("{%s}t" % NS["m"]))
+              for item in xml["xl/sharedStrings.xml"].findall("m:si", NS)]
+
+    def cell_text(part):
+        cells = xml[part].iter("{%s}c" % NS["m"])
+        return "\n".join(shared[int(cell.findtext("m:v", namespaces=NS))]
+                         for cell in cells if cell.get("t") == "s")
+
+    summary, diario, detalle_text = (cell_text(part) for part in sheet_parts)
     detalle = archive.read(sheet_parts[2]).decode()
     assert "RESULTADOS PRINCIPALES" in summary
     assert "2026-10-30" in diario or "30/10/2026" in diario
@@ -44,20 +54,32 @@ with ZipFile(xlsx) as archive:
     styles_xml = archive.read("xl/styles.xml").decode()
     assert "000000" in styles_xml, "Missing 6-decimal micro-cost number format"
     assert "0.00" in styles_xml, "Missing 2-decimal money number format"
-    assert "ventaLineaId" not in detalle, "Internal id leaked into the delivered sheet"
-    assert "ORD-1" in detalle, "Business data missing from the delivered sheet"
+    assert "ventaLineaId" not in detalle_text, "Internal id leaked into the delivered sheet"
+    assert "ORD-1" in detalle_text, "Business data missing from the delivered sheet"
     # A data value that merely starts with "=" must stay inert text, never an executed
     # formula -- only the renderer's own SUM() totals row should ever emit an <f> element
     # whose content isn't one we generated ourselves.
-    assert "bad_formula" in detalle, "Formula-looking data value missing from sheet"
+    assert "bad_formula" in detalle_text, "Formula-looking data value missing from sheet"
     assert "<f>bad_formula" not in detalle, "Data value was stored as an executable formula"
 raw = pdf.read_bytes()
 assert raw.startswith(b"%PDF-"), "Not a PDF file"
 assert b"%%EOF" in raw[-64:], "PDF missing trailing EOF marker"
-for content in (b"RESULTADOS DEL D", b"MOVIMIENTOS DEL D", b"DETALLE OPERATIVO", b"ORD-1"):
-    assert content in raw, "Missing PDF section: " + content.decode()
-assert b"ventaLineaId" not in raw, "Internal id leaked into the delivered PDF"
-assert b"30/10/2026" in raw, "Daily report needs a prominent date"
+# PDFKit compresses every page and writes its text as hex strings inside TJ arrays
+# (WinAnsi bytes for the built-in fonts), so nothing is searchable in the raw file.
+pdf_lines = []
+for stream in re.findall(rb"stream\r?\n(.*?)\r?\nendstream", raw, re.S):
+    try:
+        page = zlib.decompress(stream)
+    except zlib.error:
+        continue
+    for array in re.findall(rb"\[(.*?)\] TJ", page, re.S):
+        pdf_lines.append("".join(bytes.fromhex(chunk.decode()).decode("cp1252")
+                                 for chunk in re.findall(rb"<([0-9a-fA-F]*)>", array)))
+pdf_text = "\n".join(pdf_lines)
+for content in ("RESULTADOS DEL D", "MOVIMIENTOS DEL D", "DETALLE OPERATIVO", "ORD-1"):
+    assert content in pdf_text, "Missing PDF section: " + content
+assert "ventaLineaId" not in pdf_text, "Internal id leaked into the delivered PDF"
+assert "30/10/2026" in pdf_text, "Daily report needs a prominent date"
 assert csv.read_bytes().startswith(b"\xef\xbb\xbf")
 assert b"'=bad_formula()" in csv.read_bytes()
 print("REP-2B valid: well-formed OOXML (3 styled sheets, formulas, number formats), "

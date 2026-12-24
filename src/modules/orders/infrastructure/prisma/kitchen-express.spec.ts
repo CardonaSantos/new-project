@@ -5,6 +5,7 @@ import type {Principal} from '../../../auth/application/auth.service.js';
 import type {InventoryPostingEngine} from '../../../inventory/infrastructure/prisma/inventory-posting.engine.js';
 import type {PrismaService} from '../../../../infrastructure/database/prisma/prisma.service.js';
 import type {ConsumptionStore} from './consumption.store.js';
+import type {RealtimePort} from '../../../realtime/application/ports/realtime.port.js';
 
 const actor:Principal={id:'barista',email:'kitchen@test.dev',nombre:'Barista',
  sessionId:'s',versionAutorizacion:1,debeCambiarContrasena:false};
@@ -28,8 +29,10 @@ function rig(){
  };
  const engine={tx:vi.fn(async(cb:(tx:unknown)=>Promise<unknown>)=>cb(tx)),
   allowed:vi.fn().mockResolvedValue(undefined)};
+ const realtime={emit:vi.fn()};
  const store=new KitchenStore({} as PrismaService,
-  engine as unknown as InventoryPostingEngine,{} as ConsumptionStore);
+  engine as unknown as InventoryPostingEngine,{} as ConsumptionStore,
+  realtime as unknown as RealtimePort);
  const ticket=vi.spyOn(store as any,'ticket').mockResolvedValue({
   id:'ticket-1',orden:{sucursalId:'branch-1'},
   comandaLineasComoComanda:[
@@ -42,7 +45,7 @@ function rig(){
  const ready=vi.spyOn(store as any,'readyLineTx').mockResolvedValue('ticket-1');
  const deliver=vi.spyOn(store as any,'deliverLineTx').mockResolvedValue('ticket-1');
  vi.spyOn(store,'detail').mockResolvedValue({id:'ticket-1'} as never);
- return {store,engine,tx,ticket,start,ready,deliver};
+ return {store,engine,tx,realtime,ticket,start,ready,deliver};
 }
 describe('KDS express handoff: atomicity, permissions, idempotency',()=>{
  it('prepares and delivers all active lines inside one serializable engine transaction',async()=>{
@@ -57,6 +60,7 @@ describe('KDS express handoff: atomicity, permissions, idempotency',()=>{
   expect(h.ready.mock.calls.map(c=>c[2])).toEqual(['line-1','line-2']);
   expect(h.deliver.mock.calls.map(c=>c[2])).toEqual(['line-1','line-2']);
   expect(h.tx.operacionIdempotente.create).toHaveBeenCalledOnce();
+  expect(h.realtime.emit).toHaveBeenCalledWith('branch-1','KITCHEN_TICKET_UPDATED',{comandaId:'ticket-1'});
  });
  it('checks permission on every retry, including cached operation keys',async()=>{
   const h=rig();
@@ -78,6 +82,7 @@ describe('KDS express handoff: atomicity, permissions, idempotency',()=>{
   await expect(h.store.readyDeliver(actor,'ticket-1',{claveOperacion:'KITCHEN:FAIL:1'}))
    .rejects.toThrow('Stock transaction failed');
   expect(h.tx.operacionIdempotente.create).not.toHaveBeenCalled();
+  expect(h.realtime.emit).not.toHaveBeenCalled();
  });
  it('allows handoff of already ready tickets after the paid order closes without new preparation',async()=>{
   const h=rig();

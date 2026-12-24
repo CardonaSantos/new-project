@@ -17,7 +17,8 @@ export const orderInclude={
 export const ticketInclude={
  estacion:{select:{id:true,nombre:true,ubicacionConsumoId:true}},
  orden:{select:{id:true,numero:true,modalidad:true,estado:true,observaciones:true,
-  ocupacionMesa:{select:{mesa:{select:{numero:true}}}},
+  // Table numbers repeat between rooms, so the number alone does not say where to go.
+  ocupacionMesa:{select:{mesa:{select:{numero:true,sala:{select:{nombre:true}}}}}},
   cliente:{select:{id:true,nombre:true}}}},
  comandaLineasComoComanda:{include:{
   ordenLinea:{include:{ordenLineaModificadoresComoOrdenLinea:true,

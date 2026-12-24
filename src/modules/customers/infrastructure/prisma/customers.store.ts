@@ -2,6 +2,7 @@ import {createHash} from 'node:crypto';
 import {BadRequestException,ConflictException,ForbiddenException,Injectable,NotFoundException} from '@nestjs/common';
 import {Prisma} from '../../../../generated/prisma/client.js';
 import {PrismaService} from '../../../../infrastructure/database/prisma/prisma.service.js';
+import {foldedContains} from '../../../../infrastructure/database/prisma/accent-insensitive.js';
 import type {Principal} from '../../../auth/application/auth.service.js';
 import {CustomersPort,CustomerSelectionPort} from '../../application/ports/customers.port.js';
 import type {BranchCommand,CustomerQuery,CustomerOptionsQuery,CustomerCreate,CustomerUpdate,AddressCreate,AddressUpdate}
@@ -180,15 +181,17 @@ export class CustomersStore extends CustomersPort implements CustomerSelectionPo
   });
  }
  async options(actor:Principal,q:CustomerOptionsQuery){
+  // Every typed word must appear, in any order and without needing its accents
+  // ("jose camposeco" finds «Camposeco, José»). Looked up outside the serializable transaction.
+  const words=q.search?.trim().split(/\s+/).filter(Boolean)??[];
+  const named=words.length?(await this.db.$queryRaw<{id:string}[]>`SELECT "id" FROM "Cliente" WHERE ${
+   Prisma.join(words.map(word=>foldedContains(Prisma.sql`"nombre"`,word)),' AND ')}`).map(row=>row.id):null;
   return this.atomic(async tx=>{
    await this.require(tx,actor.id,q.sucursalId,'customers.read');
    await this.branch(tx,q.sucursalId);
    const global=await this.has(tx,actor.id,q.sucursalId,'customers.global.manage',true);
-   // Every typed word must appear, in any order ("camposeco julio" finds "Julio Camposeco").
-   const words=q.search?.trim().split(/\s+/).filter(Boolean)??[];
    const filter:Prisma.ClienteWhereInput={activo:true,
-    ...(q.cursor?{id:{gt:q.cursor}}:{}),
-    ...(words.length?{AND:words.map(word=>({nombre:{contains:word,mode:'insensitive' as const}}))}:{})};
+    ...(q.cursor||named?{id:{...(q.cursor?{gt:q.cursor}:{}),...(named?{in:named}:{})}}:{})};
    const where:Prisma.ClienteWhereInput=global?filter:{AND:[scope(q.sucursalId),filter]};
    const rows=await tx.cliente.findMany({where,select:{id:true,nombre:true},
     orderBy:{id:'asc'},take:q.limit+1});

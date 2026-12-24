@@ -156,6 +156,7 @@ export class KitchenQueueDto extends BranchQueryDto{
  @IsOptional() @IsString() estacionId?:string;
  @IsOptional() @IsEnum(['ACTIVAS','PARA_ENTREGAR','ENTREGADAS','TODAS'])
  vista:'ACTIVAS'|'PARA_ENTREGAR'|'ENTREGADAS'|'TODAS'='ACTIVAS';
+ @IsOptional() @IsString() @MaxLength(80) search?:string;
  @IsOptional() @IsInt() @Type(()=>Number) @Min(1) page=1;
  @IsOptional() @IsInt() @Type(()=>Number) @Min(1) @Max(100) limit=30;
 }
@@ -164,6 +165,7 @@ export class TicketListDto{
  @IsOptional() @IsString() estacionId?:string;
  @IsOptional() @IsEnum(['PENDIENTE','PREPARANDO','LISTA','CANCELADA'])
  estado?:'PENDIENTE'|'PREPARANDO'|'LISTA'|'CANCELADA';
+ @IsOptional() @IsString() @MaxLength(80) search?:string;
  @IsOptional() @IsInt() @Type(()=>Number) @Min(1) page=1;
  @IsOptional() @IsInt() @Type(()=>Number) @Min(1) @Max(100) limit=20;
 }

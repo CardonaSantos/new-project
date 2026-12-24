@@ -84,9 +84,13 @@ describe('Customer privacy enforcement',()=>{
   const tx={usuarioRol:{findFirst:vi.fn().mockResolvedValue({id:'grant'})},
    sucursal:{findUnique:vi.fn().mockResolvedValue({id:'branch-a',activa:true})},
    cliente:{findMany}};
-  const store=new CustomersStore({$transaction:vi.fn(async fn=>fn(tx))} as unknown as PrismaService);
-  await store.options(actor,{sucursalId:'branch-a',search:' camposeco  julio ',limit:20});
-  expect(findMany.mock.calls[0][0].where.AND.map((x:any)=>x.nombre.contains))
-   .toEqual(['camposeco','julio']);
+  const $queryRaw=vi.fn().mockResolvedValue([{id:'c-julio'}]);
+  const store=new CustomersStore({$queryRaw,$transaction:vi.fn(async fn=>fn(tx))} as unknown as PrismaService);
+  await store.options(actor,{sucursalId:'branch-a',search:' camposeco  júlio ',limit:20});
+  // Both words in one query, folded, and only the matching customers are listed.
+  expect($queryRaw).toHaveBeenCalledOnce();
+  expect(JSON.stringify($queryRaw.mock.calls[0])).toContain('%camposeco%');
+  expect(JSON.stringify($queryRaw.mock.calls[0])).toContain('%julio%');
+  expect(findMany.mock.calls[0][0].where.id).toEqual({in:['c-julio']});
  });
 });

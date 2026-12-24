@@ -9,6 +9,7 @@ import {variantPrice,modifierPrice} from '../../../catalog/infrastructure/prisma
 import {appendOrderNote,decimal,distinct,price,qty,requireNote,sha} from '../../domain/order.policy.js';
 import {audit,outbox,runOnce,orderInclude,type Tx} from './order-shared.js';
 import {TableStore} from './table.store.js';
+import {orderSearch} from './order-search.js';
 import {PaymentsStore} from '../../../payments/infrastructure/prisma/payments.store.js';
 import {KitchenStore} from './kitchen.store.js';
 import {CustomerSelectionPort} from '../../../customers/application/ports/customers.port.js';
@@ -25,18 +26,6 @@ type ModifierSnapshot={id:string;nombre:string;unit:Prisma.Decimal};
 type QuotedLine={varianteId:string;nombre:string;cantidad:Prisma.Decimal;unit:Prisma.Decimal;
  total:Prisma.Decimal;discount:Prisma.Decimal;recetaVersionId:string|null;
  modifiers:ModifierSnapshot[];composition:IngredientModifierSnapshot[];notas:string|null};
-/** At the till people remember who or which table, not the order number. */
-function orderSearch(term?:string):Prisma.OrdenWhereInput{
- const search=term?.trim();
- if(!search)return {};
- const mesa=(numero:string):Prisma.OrdenWhereInput=>
-  ({ocupacionMesa:{mesa:{numero:{equals:numero,mode:'insensitive'}}}});
- // "mesa 3" or a bare short number means the table: order numbers contain digits everywhere.
- const table=/^mesa\s*([\w-]+)$/i.exec(search)?.[1]??(/^\d{1,3}$/.test(search)?search:null);
- if(table)return mesa(table);
- return {OR:[{numero:{contains:search,mode:'insensitive'}},
-  {cliente:{nombre:{contains:search,mode:'insensitive'}}},mesa(search)]};
-}
 @Injectable()
 export class OrderStore{
  constructor(private readonly db:PrismaService,private readonly engine:InventoryPostingEngine,
@@ -202,11 +191,12 @@ export class OrderStore{
   return {buffer,filename:'pedido-'+order.numero+'.pdf'};
  }
  async list(u:Principal,q:OrderListDto){
+  const search=await orderSearch(this.db,q.sucursalId,q.search);
   return this.engine.tx(async tx=>{
    await this.engine.allowed(tx,u.id,'orders.read',q.sucursalId);
    const where:Prisma.OrdenWhereInput={sucursalId:q.sucursalId,
     ...(q.estado?{estado:q.estado}:{}),...(q.modalidad?{modalidad:q.modalidad}:{}),
-    ...orderSearch(q.search),
+    ...search,
     ...(q.clienteId?{clienteId:q.clienteId}:{})};
    const [data,total]=await Promise.all([
     tx.orden.findMany({where,select:{id:true,numero:true,modalidad:true,origen:true,
@@ -243,12 +233,13 @@ export class OrderStore{
  }
  /** One read for POS and table boards: accounts, pending products and kitchen progress. */
  async worklist(u:Principal,q:OrderListDto){
+  const search=await orderSearch(this.db,q.sucursalId,q.search);
   return this.engine.tx(async tx=>{
    await this.engine.allowed(tx,u.id,'orders.read',q.sucursalId);
    const where:Prisma.OrdenWhereInput={
     sucursalId:q.sucursalId,estado:q.estado??'ABIERTA',
     ...(q.modalidad?{modalidad:q.modalidad}:{}),
-    ...orderSearch(q.search)};
+    ...search};
    const [rows,total]=await Promise.all([
     tx.orden.findMany({where,include:{
      ocupacionMesa:{select:{id:true,mesa:{select:{id:true,numero:true,sala:{select:{nombre:true}}}}}},

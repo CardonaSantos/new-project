@@ -344,8 +344,11 @@ export class KitchenStore{
   // llevar / a domicilio / mostrador), where it's genuinely useful packing context.
   const kind={MESA:'Mesa',MOSTRADOR:'Mostrador',PARA_LLEVAR:'Para llevar',DELIVERY:'A domicilio'} as Record<string,string>;
   if(ticket.orden)fields.push({label:'Tipo',value:kind[ticket.orden.modalidad]??modeLabel(ticket.orden.modalidad),strong:true});
-  if(ticket.orden?.ocupacionMesa?.mesa?.numero)
+  if(ticket.orden?.ocupacionMesa?.mesa?.numero){
    fields.push({label:'Mesa',value:ticket.orden.ocupacionMesa.mesa.numero,strong:true});
+   if(ticket.orden.ocupacionMesa.mesa.sala?.nombre)
+    fields.push({label:'Sala',value:ticket.orden.ocupacionMesa.mesa.sala.nombre,strong:true});
+  }
   if(ticket.orden?.cliente)fields.push({label:'Cliente',value:ticket.orden.cliente.nombre,strong:true});
   const lines:ReceiptLine[]=ticket.comandaLineasComoComanda.filter(l=>!l.canceladaEn).map(l=>({
    qty:qtyText(l.cantidad),

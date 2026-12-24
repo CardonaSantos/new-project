@@ -20,6 +20,10 @@ export function distinct<T>(items:T[],extract:(t:T)=>string,label:string){
  if(new Set(items.map(extract)).size!==items.length)
   throw new ConflictException(label+' duplicado');
 }
+/** «Única» is how the system names a product's only presentation; nobody orders it by that. */
+export function lineName(product:string,variant:string|null){
+ return variant&&variant!=='Única'?product+' — '+variant:product;
+}
 /** A later round adds to the order note; it never replaces what the kitchen already read. */
 export function appendOrderNote(current:string|null,added?:string){
  const note=added?.trim();

@@ -7,6 +7,7 @@ import {InventoryPostingEngine} from '../../../inventory/infrastructure/prisma/i
 import {decimal,distinct,qty} from '../../domain/order.policy.js';
 import {audit,outbox,runOnce,ticketInclude,type Tx} from './order-shared.js';
 import {ConsumptionStore} from './consumption.store.js';
+import {ticketSearch} from './order-search.js';
 import {RealtimePort} from '../../../realtime/application/ports/realtime.port.js';
 import type {RouteDto,RouteUpdateDto,KitchenChangesDto,StartLineDto,StationDto,StationUpdateDto,TicketListDto,KitchenQueueDto} from '../../presentation/http/dto/orders.dto.js';
 import {renderReceipt,modeLabel,qtyText,receiptInstant,receiptModifiers,
@@ -246,6 +247,7 @@ export class KitchenStore{
   return tickets;
  }
  async list(u:Principal,q:TicketListDto){
+  const search=await ticketSearch(this.db,q.sucursalId,q.search);
   return this.engine.tx(async tx=>{
    await this.engine.allowed(tx,u.id,'kitchen.read',q.sucursalId);
    if(q.estacionId){
@@ -253,7 +255,7 @@ export class KitchenStore{
     if(!station||station.sucursalId!==q.sucursalId)throw new ConflictException('Estación fuera de sucursal');
    }
    const where:Prisma.ComandaWhereInput={estacion:{sucursalId:q.sucursalId},
-    ...(q.estacionId?{estacionId:q.estacionId}:{}),...(q.estado?{estado:q.estado}:{})};
+    ...(q.estacionId?{estacionId:q.estacionId}:{}),...(q.estado?{estado:q.estado}:{}),...search};
    const [rows,total]=await Promise.all([
     tx.comanda.findMany({where,include:ticketInclude,orderBy:{enviadaEn:'asc'},
      skip:(q.page-1)*q.limit,take:q.limit}),
@@ -263,6 +265,7 @@ export class KitchenStore{
  }
  /** Stable, database-sorted queue and counts across the entire branch/station. */
  async queue(u:Principal,q:KitchenQueueDto){
+  const search=await ticketSearch(this.db,q.sucursalId,q.search);
   return this.engine.tx(async tx=>{
    await this.engine.allowed(tx,u.id,'kitchen.read',q.sucursalId);
    if(q.estacionId){
@@ -270,8 +273,9 @@ export class KitchenStore{
     if(!station||station.sucursalId!==q.sucursalId)
      throw new ConflictException('Estación fuera de sucursal');
    }
+   // The search narrows the counters too: they say in which tab the matches are.
    const base:Prisma.ComandaWhereInput={estacion:{sucursalId:q.sucursalId},
-    ...(q.estacionId?{estacionId:q.estacionId}:{})};
+    ...(q.estacionId?{estacionId:q.estacionId}:{}),...search};
    const awaiting:Prisma.ComandaWhereInput={estado:'LISTA',
     comandaLineasComoComanda:{some:{canceladaEn:null,entregadaEn:null}}};
    const delivered:Prisma.ComandaWhereInput={estado:'LISTA',AND:[
@@ -284,7 +288,8 @@ export class KitchenStore{
    const where:Prisma.ComandaWhereInput={AND:[base,view]};
    const [data,total,pending,preparing,readyToDeliver,alreadyDelivered]=await Promise.all([
     tx.comanda.findMany({where,include:ticketInclude,
-     orderBy:[{enviadaEn:'asc'},{id:'asc'}],
+     // The queue serves the oldest first; in the history you look for what just left.
+     orderBy:q.vista==='ENTREGADAS'?[{enviadaEn:'desc'},{id:'desc'}]:[{enviadaEn:'asc'},{id:'asc'}],
      skip:(q.page-1)*q.limit,take:q.limit}),
     tx.comanda.count({where}),
     tx.comanda.count({where:{AND:[base,{estado:'PENDIENTE'}]}}),
